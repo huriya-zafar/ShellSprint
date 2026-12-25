@@ -1,0 +1,24 @@
+import { Link, NavLink, Route, Routes } from 'react-router';
+import Home from '../pages/Home.jsx';
+import Terminal from '../pages/Terminal.jsx';
+
+export default function App() {
+  return (
+    <div className="mx-auto max-w-5xl px-4">
+      <header className="flex flex-wrap justify-between gap-2 border-b border-line py-4">
+        <Link to="/" className="font-bold">ShellSprint</Link>
+        <nav className="flex gap-4">
+          <NavLink to="/" end className="aria-[current=page]:underline">Home</NavLink>
+          <NavLink to="/terminal" className="aria-[current=page]:underline">Practice Terminal</NavLink>
+        </nav>
+      </header>
+      <main className="py-8">
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/terminal" element={<Terminal />} />
+          <Route path="*" element={<p>Page not found. <Link to="/" className="underline">Go to Home</Link></p>} />
+        </Routes>
+      </main>
+    </div>
+  );
+}

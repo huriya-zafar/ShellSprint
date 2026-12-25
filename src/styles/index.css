@@ -1,0 +1,10 @@
+@import "tailwindcss";
+@theme {
+  --color-*: initial;
+  --color-bg: #000000; --color-surface: #1F150C; --color-line: #412D15; --color-ink: #E1DCC9;
+  --font-sans: Inter, sans-serif; --font-mono: "JetBrains Mono", monospace;
+}
+:root { color-scheme: dark; }
+body { background: #000000; color: #E1DCC9; font-family: var(--font-sans); }
+:focus-visible { outline: 2px solid #E1DCC9; outline-offset: 2px; }
+::selection { background: #412D15; color: #E1DCC9; }
