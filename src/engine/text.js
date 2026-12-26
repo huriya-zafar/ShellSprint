@@ -8,7 +8,7 @@ function read(s, cmd, path) {
   if (node.type === 'dir') throw new Error(`${cmd}: ${path}: Is a directory`);
   return node.content;
 }
-function input(s, cmd, args, stdin) {
+export function input(s, cmd, args, stdin) {
   if (args.length) return args.map((a) => read(s, cmd, a)).join('');
   if (stdin === null) throw new Error(`${cmd}: name a file or pipe text into it`);
   return stdin;

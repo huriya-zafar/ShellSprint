@@ -1,5 +1,6 @@
 import { HOME, dir, file, lookup, starterRoot, get, file as newFile } from './fs.js';
 import { TEXT_COMMANDS } from './text.js';
+import { searchCommands } from './search.js';
 
 export function createState() {
   return { root: starterRoot(), cwd: HOME, oldcwd: null, pending: [], history: [] };
@@ -171,6 +172,7 @@ export const COMMANDS = {
   clear: def('clear', '', 'Clears this page only.', () => ''),
 };
 
+Object.assign(TEXT_COMMANDS, searchCommands(COMMANDS));
 Object.assign(COMMANDS, TEXT_COMMANDS);
 
 // Runs one stage of a pipeline and returns its standard output.
@@ -183,7 +185,7 @@ function execute(s, [name, ...rest], stdin, out, now) {
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i];
     if (options && word === '--') options = false;
-    else if (options && word.length > 1 && word.startsWith('-') && (name !== 'echo' || (word === '-n' && !args.length))) {
+    else if (!command.raw && options && word.length > 1 && word.startsWith('-') && (name !== 'echo' || (word === '-n' && !args.length))) {
       for (let j = 1; j < word.length; j++) {
         const flag = word[j];
         if (!command.flags.includes(flag)) throw new Error(`${name}: option -${flag} is not supported in this simulator`);
