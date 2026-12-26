@@ -34,3 +34,9 @@ export function lookup(state, path) {
   }
   return { node: stack.at(-1).node, parent: stack.at(-2)?.node, name: stack.at(-1).name, path: at() };
 }
+
+export function get(state, cmd, path) {
+  const found = lookup(state, path);
+  if (found.error || !found.node) throw new Error(`${cmd}: ${path}: ${found.error ?? 'No such file or directory'}`);
+  return found;
+}

@@ -1,4 +1,4 @@
-# ShellSprint (Phase 1)
+# ShellSprint (Phase 2 in progress)
 
 A simulated Linux terminal. No host commands run and no network requests are made by commands.
 
@@ -8,5 +8,4 @@ A simulated Linux terminal. No host commands run and no network requests are mad
     npx playwright install chromium  # once
     npm run e2e
 
-Commands (type F, listed options only): pwd ls cd mkdir rmdir rm touch cp mv cat echo clear.
-The limits of each are shown beside the terminal.
+24 of 61 commands, with pipes, > and >>. Each command's type and limit are shown beside the terminal.

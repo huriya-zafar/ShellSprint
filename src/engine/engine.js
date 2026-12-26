@@ -1,7 +1,8 @@
-import { HOME, dir, file, lookup, starterRoot } from './fs.js';
+import { HOME, dir, file, lookup, starterRoot, get, file as newFile } from './fs.js';
+import { TEXT_COMMANDS } from './text.js';
 
 export function createState() {
-  return { root: starterRoot(), cwd: HOME, oldcwd: null, pending: [] };
+  return { root: starterRoot(), cwd: HOME, oldcwd: null, pending: [], history: [] };
 }
 export const prompt = (s) => `student@shellsprint:${s.cwd.startsWith(HOME) ? '~' + s.cwd.slice(HOME.length) : s.cwd}$`;
 
@@ -11,8 +12,17 @@ function tokenize(line) {
   for (const ch of line) {
     if (quote) { if (ch === quote) quote = null; else word += ch; }
     else if (ch === '"' || ch === "'") { quote = ch; word ??= ''; }
-    else if (/\s/.test(ch)) { if (word !== null) words.push(word); word = null; }
-    else if ('|<>*?;&$`\\'.includes(ch)) throw new Error(`shell: "${ch}" is not supported yet. Put it in quotes to use it as text.`);
+    else if (/\s/.test(ch)) { if (words.at(-1)?.op) words.at(-1).open = false; if (word !== null) words.push(word); word = null; }
+    else if (ch === '|' || ch === '>') {
+      if (ch === '>' && word === '2') throw new Error('shell: 2> is not supported');
+      if (word !== null) words.push(word);
+      word = null;
+      const last = words.at(-1);
+      if (ch === '>' && last?.op === '>' && last.open) words[words.length - 1] = { op: '>>' };
+      else words.push({ op: ch, open: true });
+      continue;
+    }
+    else if ('<*?;&$`\\'.includes(ch)) throw new Error(`shell: "${ch}" is not supported yet. Put it in quotes to use it as text.`);
     else word = (word ?? '') + ch;
   }
   if (quote) throw new Error('shell: missing closing quote');
@@ -21,12 +31,6 @@ function tokenize(line) {
 }
 
 const isInside = (path, parent) => path === parent || path.startsWith(parent === '/' ? '/' : parent + '/');
-
-function get(s, cmd, path) {
-  const found = lookup(s, path);
-  if (found.error || !found.node) throw new Error(`${cmd}: ${path}: ${found.error ?? 'No such file or directory'}`);
-  return found;
-}
 
 // Copies or moves src onto dst, merging directories for cp.
 function place(cmd, src, dstParent, name) {
@@ -152,18 +156,51 @@ export const COMMANDS = {
   }),
   cp: def('cp [-ri] source... dest', 'ri', 'Does not preserve attributes.', (s, f, a, out) => copyOrMove('cp', s, f, a, out)),
   mv: def('mv [-in] source... dest', 'in', 'Single virtual filesystem.', (s, f, a, out) => copyOrMove('mv', s, f, a, out)),
-  cat: def('cat [-n] file...', 'n', 'Text files only. Does not read typed input.', (s, f, args) => {
+  cat: def('cat [-n] file...', 'n', 'Text files only. Does not read typed input.', (s, f, args, out, now, stdin) => {
+    if (!args.length && stdin !== null) args = [null];
     need('cat', args);
     const text = args.map((a) => {
+      if (a === null) return stdin;
       const { node } = get(s, 'cat', a);
       if (node.type === 'dir') throw new Error(`cat: ${a}: Is a directory`);
       return node.content;
-    }).join('').replace(/\n$/, '');
-    return f.has('n') && text ? text.split('\n').map((l, i) => `${String(i + 1).padStart(6)}  ${l}`).join('\n') : text;
+    }).join('');
+    return f.has('n') && text ? text.replace(/\n$/, '').split('\n').map((l, i) => `${String(i + 1).padStart(6)}  ${l}\n`).join('') : text;
   }),
-  echo: def('echo [-n] text', 'n', 'No variables or redirection yet.', (s, f, args) => args.join(' ')),
+  echo: def('echo [-n] text', 'n', 'No variables or escape sequences.', (s, f, args) => args.join(' ') + (f.has('n') ? '' : '\n')),
   clear: def('clear', '', 'Clears this page only.', () => ''),
 };
+
+Object.assign(COMMANDS, TEXT_COMMANDS);
+
+// Runs one stage of a pipeline and returns its standard output.
+function execute(s, [name, ...rest], stdin, out, now) {
+  if (!Object.hasOwn(COMMANDS, name)) throw new Error(`${name}: command not available in this simulator yet`);
+  const command = COMMANDS[name];
+  const flags = new Map();
+  const args = [];
+  let options = true;
+  for (let i = 0; i < rest.length; i++) {
+    const word = rest[i];
+    if (options && word === '--') options = false;
+    else if (options && word.length > 1 && word.startsWith('-') && (name !== 'echo' || (word === '-n' && !args.length))) {
+      for (let j = 1; j < word.length; j++) {
+        const flag = word[j];
+        if (!command.flags.includes(flag)) throw new Error(`${name}: option -${flag} is not supported in this simulator`);
+        if (command.values?.includes(flag)) {
+          const value = word.slice(j + 1) || rest[++i];
+          if (value === undefined) throw new Error(`${name}: option -${flag} needs a value`);
+          flags.set(flag, value);
+          break;
+        }
+        flags.set(flag, true);
+      }
+    } else args.push(word);
+  }
+  const result = command.fn(s, flags, args, out, now, stdin) || '';
+  const raw = name === 'cat' || name === 'echo' || Object.hasOwn(TEXT_COMMANDS, name);
+  return raw || !result ? result : result + '\n';
+}
 
 export function run(previous, line, now = Date.now()) {
   const s = structuredClone(previous);
@@ -173,25 +210,36 @@ export function run(previous, line, now = Date.now()) {
       const action = s.pending.shift();
       if (/^y(es)?$/i.test(line.trim())) (action.cmd === 'rm' ? remove : transfer)(s, action);
     } else {
-      const [name, ...rest] = tokenize(line);
-      if (name === undefined) return { state: s, output: '' };
-      if (!Object.hasOwn(COMMANDS, name)) throw new Error(`${name}: command not available in this simulator yet`);
-      const command = COMMANDS[name];
-      const flags = new Set();
-      const args = [];
-      let options = true;
-      for (const word of rest) {
-        if (options && word === '--') options = false;
-        else if (options && word.length > 1 && word.startsWith('-') && (name !== 'echo' || (word === '-n' && !args.length))) {
-          for (const flag of word.slice(1)) {
-            if (!command.flags.includes(flag)) throw new Error(`${name}: option -${flag} is not supported in this simulator`);
-            flags.add(flag);
-          }
-        } else args.push(word);
+      if (line.trim()) s.history.push(line);
+      const words = tokenize(line);
+      if (!words.length) return { state: s, output: '' };
+      let redirect = null;
+      if (words.at(-2)?.op?.startsWith('>') && typeof words.at(-1) === 'string') {
+        const path = words.pop();
+        redirect = { path, append: words.pop().op === '>>' };
       }
-      const result = command.fn(s, flags, args, out, now);
-      if (result) out.push(result);
-      if (name === 'clear') return { state: s, output: '', clear: true };
+      const stages = [[]];
+      for (const word of words) {
+        if (typeof word === 'string') stages.at(-1).push(word);
+        else if (word.op === '|') stages.push([]);
+        else throw new Error('shell: only one redirection, at the end of the line, is supported');
+      }
+      if (stages.some((stage) => !stage.length)) throw new Error('shell: syntax error near | or >');
+      let target;
+      if (redirect) {
+        const t = lookup(s, redirect.path);
+        if (t.error || t.node?.type === 'dir') throw new Error(`shell: ${redirect.path}: ${t.error ?? 'Is a directory'}`);
+        if (!t.node) t.parent.children.set(t.name, newFile('', now));
+        target = t.node ?? t.parent.children.get(t.name);
+        if (!redirect.append) target.content = '';
+      }
+      const { cwd, oldcwd } = s;
+      let stdout = null;
+      for (const stage of stages) stdout = execute(s, stage, stdout, out, now);
+      if (stages.length > 1) Object.assign(s, { cwd, oldcwd });
+      if (target) { target.content += stdout; target.mtime = now; }
+      else if (stdout) out.push(stdout.replace(/\n$/, ''));
+      if (stages.length === 1 && stages[0][0] === 'clear') return { state: s, output: '', clear: true };
     }
   } catch (error) {
     out.push(error.message);

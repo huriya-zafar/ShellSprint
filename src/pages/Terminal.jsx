@@ -41,11 +41,11 @@ export default function Terminal() {
       </section>
       <aside className="text-sm">
         <h2 className="font-bold">Available commands</h2>
-        <p className="mt-1">Type F: works on virtual files, for the options shown only.</p>
+        <p className="mt-1">F: works on virtual data. P: reduced subset. Only the options shown are supported.</p>
         <ul className="mt-3">
           {Object.entries(COMMANDS).map(([name, c]) => (
             <li key={name} className="border-t border-line py-2">
-              <code className="font-mono">{c.syntax}</code> (F)
+              <code className="font-mono">{c.syntax}</code> ({c.type ?? 'F'})
               <div>Limit: {c.limit}</div>
             </li>
           ))}

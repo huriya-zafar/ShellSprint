@@ -1,10 +1,16 @@
 import { test, expect } from 'vitest';
+import { REQUIRED } from './catalog.js';
 import { createState, run, COMMANDS } from './engine.js';
 
 const session = (...lines) => lines.reduce((r, line) => run(r.state, line, 0), { state: createState() });
 const out = (...lines) => session(...lines).output;
 
-test('has the 12 Phase 1 commands', () => expect(Object.keys(COMMANDS).length).toBe(12));
+test('catalog: 61 unique IDs, 24 registered, no extras', () => {
+  expect(REQUIRED.length).toBe(61);
+  expect(new Set(REQUIRED).size).toBe(61);
+  expect(Object.keys(COMMANDS).length).toBe(24);
+  expect(Object.keys(COMMANDS).filter((id) => !REQUIRED.includes(id)).join()).toBe('');
+});
 test('pwd and cd', () => {
   expect(out('pwd')).toBe('/home/student');
   expect(out('cd Projects', 'cd -', 'pwd')).toBe('/home/student');
@@ -36,7 +42,7 @@ test('cat, echo, clear', () => {
 });
 test('rejects what is not supported', () => {
   expect(out('ls -z')).toContain('not supported');
-  expect(out('echo hi > f')).toContain('not supported');
+  expect(out('cat < f')).toContain('not supported');
   expect(out('constructor')).toContain('not available');
 });
 
@@ -65,4 +71,36 @@ test('navigation between starter directories', () => {
   expect(out('cd /', 'ls')).toBe('home');
   expect(out('cd /', 'cd ~', 'pwd')).toBe('/home/student');
   expect(out('cd projects')).toContain('No such file or directory');
+});
+
+const notes = ['mkdir OS_Project', 'cd OS_Project', 'touch notes.txt', 'echo "Hello Linux" > notes.txt'];
+const nums = 'echo "3\n" > n';
+test('redirection, append and pipes', () => {
+  expect(out(...notes, 'cat notes.txt')).toBe('Hello Linux');
+  expect(out(...notes, 'cat notes.txt | grep Linux')).toBe('Hello Linux');
+  expect(out(...notes, 'echo "Second line" >> notes.txt', 'cat notes.txt')).toBe('Hello Linux\nSecond line');
+  expect(out('echo x > /none/f')).toContain('No such file');
+  expect(out('echo x |')).toContain('syntax error');
+});
+const data = ['echo b > f', 'echo a >> f', 'echo a >> f'];
+test('text commands: success', () => {
+  expect(out(...data, 'head -n 1 f')).toBe('b');
+  expect(out(...data, 'tail -n1 f')).toBe('a');
+  expect(out(...data, 'sort f | uniq -c')).toBe('      2 a\n      1 b');
+  expect(out(...data, 'wc -l f')).toBe('3 f');
+  expect(out(...data, 'grep -n a f')).toBe('2:a\n3:a');
+  expect(out(...data, 'egrep -c "a|b" f')).toBe('3');
+});
+test('text commands: errors', () => {
+  for (const cmd of ['head', 'tail', 'sort', 'uniq', 'wc']) expect(out(`${cmd} missing`)).toContain('No such file');
+  expect(out('grep')).toContain('missing pattern');
+  expect(out('egrep "(" welcome.txt')).toContain('invalid pattern');
+});
+test('system commands: success and error', () => {
+  expect(out('whoami')).toBe('student');
+  expect(out('id')).toContain('uid=1000');
+  expect(out('hostname')).toBe('shellsprint');
+  expect(out('uname -r')).toBe('6.0.0-sim');
+  expect(out('pwd', 'history')).toContain('1  pwd');
+  for (const cmd of ['whoami', 'id', 'hostname', 'uname', 'history']) expect(out(`${cmd} -z`)).toContain('not supported');
 });
