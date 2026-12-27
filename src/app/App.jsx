@@ -1,5 +1,6 @@
 import { Link, NavLink, Route, Routes } from 'react-router';
 import Home from '../pages/Home.jsx';
+import Learn from '../pages/Learn.jsx';
 import Terminal from '../pages/Terminal.jsx';
 
 export default function App() {
@@ -9,12 +10,14 @@ export default function App() {
         <Link to="/" className="font-bold">ShellSprint</Link>
         <nav className="flex gap-4">
           <NavLink to="/" end className="aria-[current=page]:underline">Home</NavLink>
+          <NavLink to="/learn" className="aria-[current=page]:underline">Learn Commands</NavLink>
           <NavLink to="/terminal" className="aria-[current=page]:underline">Practice Terminal</NavLink>
         </nav>
       </header>
       <main className="py-8">
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/learn/:id?" element={<Learn />} />
           <Route path="/terminal" element={<Terminal />} />
           <Route path="*" element={<p>Page not found. <Link to="/" className="underline">Go to Home</Link></p>} />
         </Routes>
