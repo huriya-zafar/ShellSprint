@@ -2,12 +2,13 @@ import { HOME, dir, file, lookup, starterRoot, get, file as newFile, read, allow
 import { USER_COMMANDS, accounts } from './users.js';
 import { TEXT_COMMANDS } from './text.js';
 import { TOOL_COMMANDS, saveFile } from './tools.js';
+import { SYSTEM_COMMANDS, machine } from './system.js';
 import { searchCommands } from './search.js';
 
 export function createState() {
   const root = starterRoot();
   for (const n of [root, root.children.get('home')]) Object.assign(n, { owner: 'root', group: 'root' });
-  return { ...accounts(), root, cwd: HOME, oldcwd: null, pending: [], history: [] };
+  return { ...accounts(), ...machine(), root, cwd: HOME, oldcwd: null, pending: [], history: [] };
 }
 export const prompt = (s) => `student@shellsprint:${s.cwd.startsWith(HOME) ? '~' + s.cwd.slice(HOME.length) : s.cwd}$`;
 
@@ -190,7 +191,7 @@ export const COMMANDS = {
 };
 
 Object.assign(TEXT_COMMANDS, searchCommands(COMMANDS));
-Object.assign(COMMANDS, TEXT_COMMANDS, USER_COMMANDS, TOOL_COMMANDS);
+Object.assign(COMMANDS, TEXT_COMMANDS, USER_COMMANDS, TOOL_COMMANDS, SYSTEM_COMMANDS);
 
 // Commands that accept only this many arguments.
 const MAX_ARGS = { pwd: 0, whoami: 0, hostname: 0, uname: 0, uptime: 0, clear: 0, history: 0, cd: 1, man: 1, locate: 1 };
@@ -200,7 +201,7 @@ function execute(s, [name, ...rest], stdin, out, now) {
   if (!Object.hasOwn(COMMANDS, name)) throw new Error(`${name}: command not available in this simulator yet`);
   if (name === 'sudo') {
     if (!rest.length || rest[0].startsWith('-')) throw new Error('sudo: give a command to run; options are not supported');
-    if (rest[0] === 'cd' || rest[0] === 'history') throw new Error(`sudo: ${rest[0]}: command not found`);
+    if (['cd', 'history', 'exit'].includes(rest[0])) throw new Error(`sudo: ${rest[0]}: command not found`);
     if (s.user !== 'root' && !s.users.get(s.user).groups.includes('sudo')) throw new Error('sudo: you are not allowed to use sudo');
     const before = new Set(everyNode(s.root));
     const user = s.user;
@@ -260,6 +261,7 @@ export function run(previous, line, now = Date.now()) {
         delete s.recording;
         return { state: s, output: `Script done, file is ${path}` };
       }
+      if (s.exited && line.trim() !== 'reboot') throw new Error('Session ended. Type reboot to start a new session.');
       let redirect = null;
       if (words.at(-2)?.op?.startsWith('>') && typeof words.at(-1) === 'string') {
         const path = words.pop();
@@ -283,10 +285,10 @@ export function run(previous, line, now = Date.now()) {
         target = t.node ?? t.parent.children.get(t.name);
         if (!redirect.append) target.content = '';
       }
-      const { cwd, oldcwd } = s;
+      const { cwd, oldcwd, exited } = s;
       let stdout = null;
       for (const stage of stages) stdout = execute(s, stage, stdout, out, now);
-      if (stages.length > 1) Object.assign(s, { cwd, oldcwd });
+      if (stages.length > 1) Object.assign(s, { cwd, oldcwd, exited });
       if (target) { target.content += stdout; target.mtime = now; }
       else if (stdout) out.push(stdout.replace(/\n$/, ''));
       if (stages.length === 1 && stages[0][0] === 'clear') return { state: s, output: '', clear: true };

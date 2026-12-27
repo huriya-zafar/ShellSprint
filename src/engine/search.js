@@ -179,7 +179,7 @@ export const searchCommands = (registry) => ({
   }),
   which: def('which command...', '', 'Looks in a virtual /usr/bin. Shell built-ins print nothing.', (s, f, args) => {
     if (!args.length) throw new Error('which: missing command name');
-    return lines(args.filter((a) => Object.hasOwn(registry, a) && !['cd', 'history'].includes(a)).map((a) => `/usr/bin/${a}`));
+    return lines(args.filter((a) => Object.hasOwn(registry, a) && !['cd', 'history', 'exit'].includes(a)).map((a) => `/usr/bin/${a}`));
   }),
   man: def('man command', '', 'Short beginner pages.', (s, f, [name]) => {
     if (!name) throw new Error('What manual page do you want?');

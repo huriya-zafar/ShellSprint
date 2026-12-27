@@ -6,10 +6,10 @@ import { createState, run, COMMANDS } from './engine.js';
 const session = (...lines) => lines.reduce((r, line) => run(r.state, line, 0), { state: createState() });
 const out = (...lines) => session(...lines).output;
 
-test('catalog: 61 unique IDs, 53 registered, no extras', () => {
+test('catalog: 61 unique IDs, 61 registered, no extras', () => {
   expect(REQUIRED.length).toBe(61);
   expect(new Set(REQUIRED).size).toBe(61);
-  expect(Object.keys(COMMANDS).length).toBe(53);
+  expect(Object.keys(COMMANDS).length).toBe(61);
   expect(Object.keys(COMMANDS).filter((id) => !REQUIRED.includes(id)).join()).toBe('');
 });
 test('pwd and cd', () => {
@@ -296,4 +296,60 @@ test('ip and ifconfig', () => {
   expect(out('ip link set')).toContain('only "show"');
   expect(out('ifconfig lo')).toContain('127.0.0.1');
   expect(out('ifconfig wlan9')).toContain('Device not found');
+});
+
+test('registered commands are exactly the required 61', () => expect(Object.keys(COMMANDS).sort().join()).toBe([...REQUIRED].sort().join()));
+test('wget', () => {
+  expect(out('wget https://example.com/notes.txt', 'cat notes.txt')).toContain('Sample download');
+  expect(out('wget https://example.com/', 'wget https://example.com/', 'ls')).toContain('index.html.1');
+  expect(out('wget https://google.com')).toContain('only these sample URLs');
+  expect(out('wget')).toContain('use wget');
+});
+test('ping', () => {
+  expect(out('ping -c 2 localhost')).toContain('2 received');
+  expect(out('ping 10.0.0.9')).toContain('100% packet loss');
+  expect(out('ping nowhere')).toContain('not known');
+  expect(out('ping -c 99 localhost')).toContain('1 to 10');
+});
+test('systemctl changes service state', () => {
+  expect(out('sudo systemctl stop ssh', 'systemctl is-active ssh')).toBe('inactive');
+  expect(out('systemctl stop ssh')).toContain('Permission denied');
+  expect(out('systemctl status nope')).toContain('could not be found');
+});
+test('apt changes packages', () => {
+  expect(out('sudo apt install -y nginx', 'systemctl is-active nginx')).toBe('active');
+  expect(out('sudo apt install nginx', 'sudo apt remove nginx', 'systemctl status nginx')).toContain('could not be found');
+  expect(out('apt install tree')).toContain('Permission denied');
+  expect(out('sudo apt install nope')).toContain('Unable to locate');
+});
+test('git tracks changes and commits', () => {
+  const start = ['cd Projects', 'git init', 'echo one > a'];
+  const done = [...start, 'git add .', 'git commit -m "first"'];
+  expect(out(...start, 'git status')).toContain('untracked: a');
+  expect(out(...done, 'git status')).toContain('working tree clean');
+  expect(out(...done, 'git log')).toContain('first');
+  expect(out(...done, 'echo two > a', 'git diff')).toBe('diff a\n-one\n+two');
+  expect(out(...done, 'rm a', 'git add a', 'git status')).toContain('deleted: a');
+  expect(out('git status')).toContain('not a git repository');
+  expect(out(...start, 'git commit -m x')).toContain('nothing to commit');
+  expect(out(...start, 'git add nope')).toContain('did not match');
+});
+test('python3 subset', () => {
+  expect(out('python3 --version')).toContain('limited subset');
+  expect(out("python3 -c 'print(\"Hi\", 2); print(1.50)'")).toBe('Hi 2\n1.5');
+  expect(out("echo \"print('file')  # note\" > a.py", 'python3 a.py')).toBe('file');
+  expect(out("python3 -c 'import os'")).toContain('unsupported');
+  expect(out("python3 -c 'print(1+1)'")).toContain('unsupported');
+  expect(out('python3')).toContain('not supported');
+});
+test('exit and reboot', () => {
+  expect(out('exit', 'ls')).toContain('Session ended');
+  expect(out('exit', 'reboot', 'pwd')).toBe('/home/student');
+  expect(out('reboot')).toContain('Permission denied');
+  const r = session('touch keep', 'sudo systemctl stop ssh', 'cd Projects', 'sudo reboot');
+  expect(String(r.state.services.get('ssh').active)).toBe('true');
+  expect(r.state.cwd).toBe('/home/student');
+  expect(run(r.state, 'ls').output).toContain('keep');
+  expect(out('exit now')).toContain('at most one number');
+  expect(out('exit | cat', 'whoami')).toBe('student');
 });
