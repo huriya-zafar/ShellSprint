@@ -3,8 +3,8 @@ import Viewer from '../components/Viewer.jsx';
 import { saveFile } from '../engine/tools.js';
 import { createState, run, prompt, COMMANDS } from '../engine/engine.js';
 
-export default function Terminal() {
-  const [state, setState] = useState(createState);
+export default function Terminal({ create = createState, onChange, showCommands = true }) {
+  const [state, setState] = useState(create);
   const [lines, setLines] = useState(['Simulated shell. Files reset when you leave this page.']);
   const [input, setInput] = useState('');
   const [past, setPast] = useState([]);
@@ -18,6 +18,7 @@ export default function Terminal() {
     const result = run(state, input);
     const shown = `${state.pending.length ? '' : prompt(state)} ${input}`;
     setState(result.state);
+    onChange?.(result.state, result.output);
     setScreen(result.ui ?? null);
     setLines(result.clear ? [] : [...lines, shown, ...(result.output ? [result.output] : [])]);
     const next = input.trim() ? [...past, input] : past;
@@ -34,11 +35,12 @@ export default function Terminal() {
     const next = structuredClone(state);
     try { saveFile(next, screen.path, content, screen.user); } catch (error) { return error.message; }
     setState(next);
+    onChange?.(next, '');
     return '';
   }
 
   return (
-    <div className="grid gap-6 md:grid-cols-[1fr_16rem]">
+    <div className={showCommands ? 'grid gap-6 md:grid-cols-[1fr_16rem]' : 'grid'}>
       {screen ? <div className="min-w-0"><Viewer ui={screen} onSave={save} onClose={() => setScreen(null)} /></div> : <section className="min-w-0 self-start border border-line p-3 font-mono text-sm">
         <div ref={log} role="log" aria-label="Terminal output" className="h-96 overflow-auto whitespace-pre-wrap break-words">
           {lines.map((line, i) => <div key={i}>{line}</div>)}
@@ -50,7 +52,7 @@ export default function Terminal() {
           <button className="border border-line px-3">Run</button>
         </form>
       </section>}
-      <aside className="text-sm">
+      {showCommands && <aside className="text-sm">
         <h2 className="font-bold">Available commands</h2>
         <p className="mt-1">F: works on virtual data. P: reduced subset. Only the options shown are supported.</p>
         <ul className="mt-3">
@@ -61,7 +63,7 @@ export default function Terminal() {
             </li>
           ))}
         </ul>
-      </aside>
+      </aside>}
     </div>
   );
 }
