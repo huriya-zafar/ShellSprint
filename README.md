@@ -8,4 +8,4 @@ A simulated Linux terminal. No host commands run and no network requests are mad
     npx playwright install chromium  # once
     npm run e2e
 
-43 of 61 commands, with pipes, > and >>. Each command's type and limit are shown beside the terminal.
+53 of 61 commands, with pipes, > and >>. Each command's type and limit are shown beside the terminal.

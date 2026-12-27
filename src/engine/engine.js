@@ -1,6 +1,7 @@
 import { HOME, dir, file, lookup, starterRoot, get, file as newFile, read, allow, modeOf, everyNode } from './fs.js';
 import { USER_COMMANDS, accounts } from './users.js';
 import { TEXT_COMMANDS } from './text.js';
+import { TOOL_COMMANDS, saveFile } from './tools.js';
 import { searchCommands } from './search.js';
 
 export function createState() {
@@ -189,7 +190,7 @@ export const COMMANDS = {
 };
 
 Object.assign(TEXT_COMMANDS, searchCommands(COMMANDS));
-Object.assign(COMMANDS, TEXT_COMMANDS, USER_COMMANDS);
+Object.assign(COMMANDS, TEXT_COMMANDS, USER_COMMANDS, TOOL_COMMANDS);
 
 // Commands that accept only this many arguments.
 const MAX_ARGS = { pwd: 0, whoami: 0, hostname: 0, uname: 0, uptime: 0, clear: 0, history: 0, cd: 1, man: 1, locate: 1 };
@@ -254,6 +255,11 @@ export function run(previous, line, now = Date.now()) {
       if (line.trim()) s.history.push(secret && !s.users.has(secret[2]) ? 'passwd' : line);
       const words = tokenize(line);
       if (!words.length) return { state: s, output: '' };
+      if (s.recording && line.trim() === 'exit') {
+        const { path } = s.recording;
+        delete s.recording;
+        return { state: s, output: `Script done, file is ${path}` };
+      }
       let redirect = null;
       if (words.at(-2)?.op?.startsWith('>') && typeof words.at(-1) === 'string') {
         const path = words.pop();
@@ -266,6 +272,8 @@ export function run(previous, line, now = Date.now()) {
         else throw new Error('shell: only one redirection, at the end of the line, is supported');
       }
       if (stages.some((stage) => !stage.length)) throw new Error('shell: syntax error near | or >');
+      const screen = stages.findIndex((stage) => ['vi', 'nano', 'less'].includes(stage[stage[0] === 'sudo' ? 1 : 0]));
+      if (screen >= 0 && (redirect || screen !== stages.length - 1 || (stages.length > 1 && !stages[screen].includes('less')))) throw new Error('shell: this screen command cannot be used in that pipeline or redirection');
       let target;
       if (redirect) {
         const t = lookup(s, redirect.path);
@@ -290,5 +298,14 @@ export function run(previous, line, now = Date.now()) {
     const next = s.pending[0];
     out.push(next.cmd === 'rm' ? `rm: remove ${next.path}? (y/n)` : `${next.cmd}: overwrite ${next.to}? (y/n)`);
   }
-  return { state: s, output: out.join('\n') };
+  const output = out.join('\n');
+  const { ui } = s;
+  delete s.ui;
+  const rec = s.recording;
+  if (rec && previous.recording) {
+    rec.log += `$ ${line}\n${output ? output + '\n' : ''}`;
+    try { saveFile(s, rec.path, rec.log, rec.user, now); }
+    catch { delete s.recording; return { state: s, output: `${output}\nscript: cannot write ${rec.path}; recording stopped`, ui }; }
+  }
+  return { state: s, output, ui };
 }

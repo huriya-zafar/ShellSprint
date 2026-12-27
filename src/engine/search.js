@@ -184,7 +184,7 @@ export const searchCommands = (registry) => ({
   man: def('man command', '', 'Short beginner pages.', (s, f, [name]) => {
     if (!name) throw new Error('What manual page do you want?');
     if (!Object.hasOwn(registry, name)) throw new Error(`No manual entry for ${name}`);
-    return `NAME\n  ${name} - ${ABOUT[name]}\nSYNOPSIS\n  ${registry[name].syntax}\nSIMULATOR LIMITS\n  ${registry[name].limit}\n`;
+    return `NAME\n  ${name} - ${registry[name].about ?? ABOUT[name]}\nSYNOPSIS\n  ${registry[name].syntax}\nSIMULATOR LIMITS\n  ${registry[name].limit}\n`;
   }, 'P'),
   uptime: def('uptime', '', 'Fictional running time and load.', (s, f, args, o, now) =>
     ` ${new Date(now).toISOString().slice(11, 19)} up 2:15, 1 user, load average: 0.08, 0.03, 0.01\n`, 'S'),

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import Viewer from '../components/Viewer.jsx';
+import { saveFile } from '../engine/tools.js';
 import { createState, run, prompt, COMMANDS } from '../engine/engine.js';
 
 export default function Terminal() {
@@ -7,14 +9,16 @@ export default function Terminal() {
   const [input, setInput] = useState('');
   const [past, setPast] = useState([]);
   const [at, setAt] = useState(0);
+  const [screen, setScreen] = useState(null);
   const log = useRef(null);
-  useEffect(() => { log.current.scrollTop = log.current.scrollHeight; }, [lines]);
+  useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [lines, screen]);
 
   function submit(e) {
     e.preventDefault();
     const result = run(state, input);
     const shown = `${state.pending.length ? '' : prompt(state)} ${input}`;
     setState(result.state);
+    setScreen(result.ui ?? null);
     setLines(result.clear ? [] : [...lines, shown, ...(result.output ? [result.output] : [])]);
     const next = input.trim() ? [...past, input] : past;
     setPast(next); setAt(next.length); setInput('');
@@ -26,9 +30,16 @@ export default function Terminal() {
     setAt(i); setInput(past[i] ?? '');
   }
 
+  function save(content) {
+    const next = structuredClone(state);
+    try { saveFile(next, screen.path, content, screen.user); } catch (error) { return error.message; }
+    setState(next);
+    return '';
+  }
+
   return (
     <div className="grid gap-6 md:grid-cols-[1fr_16rem]">
-      <section className="min-w-0 self-start border border-line p-3 font-mono text-sm">
+      {screen ? <div className="min-w-0"><Viewer ui={screen} onSave={save} onClose={() => setScreen(null)} /></div> : <section className="min-w-0 self-start border border-line p-3 font-mono text-sm">
         <div ref={log} role="log" aria-label="Terminal output" className="h-96 overflow-auto whitespace-pre-wrap break-words">
           {lines.map((line, i) => <div key={i}>{line}</div>)}
         </div>
@@ -38,7 +49,7 @@ export default function Terminal() {
             className="min-w-32 flex-1 bg-bg" autoComplete="off" autoCapitalize="none" spellCheck="false" />
           <button className="border border-line px-3">Run</button>
         </form>
-      </section>
+      </section>}
       <aside className="text-sm">
         <h2 className="font-bold">Available commands</h2>
         <p className="mt-1">F: works on virtual data. P: reduced subset. Only the options shown are supported.</p>

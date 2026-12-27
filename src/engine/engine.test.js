@@ -1,14 +1,15 @@
 import { test, expect } from 'vitest';
 import { REQUIRED } from './catalog.js';
+import { saveFile, viCommand, deleteLine, findLine } from './tools.js';
 import { createState, run, COMMANDS } from './engine.js';
 
 const session = (...lines) => lines.reduce((r, line) => run(r.state, line, 0), { state: createState() });
 const out = (...lines) => session(...lines).output;
 
-test('catalog: 61 unique IDs, 43 registered, no extras', () => {
+test('catalog: 61 unique IDs, 53 registered, no extras', () => {
   expect(REQUIRED.length).toBe(61);
   expect(new Set(REQUIRED).size).toBe(61);
-  expect(Object.keys(COMMANDS).length).toBe(43);
+  expect(Object.keys(COMMANDS).length).toBe(53);
   expect(Object.keys(COMMANDS).filter((id) => !REQUIRED.includes(id)).join()).toBe('');
 });
 test('pwd and cd', () => {
@@ -245,4 +246,54 @@ test('a group with other members is kept', () => {
   expect(String(r.state.groups.has('testuser'))).toBe('true');
   expect(node(r, '/home/testuser').group).toBe('testuser');
   expect(out(add, 'sudo useradd asha', 'sudo usermod -aG testuser asha', del, add)).toContain('already exists');
+});
+
+test('vi, nano and less open a screen or report errors', () => {
+  expect(session('nano new.txt').ui.type).toBe('nano');
+  expect(session('vi welcome.txt').ui.content).toContain('Welcome');
+  expect(session('cat welcome.txt | less').ui.content).toContain('Welcome');
+  expect(out('vi')).toContain('one file');
+  expect(out('nano Projects')).toContain('Is a directory');
+  expect(out('less nope')).toContain('No such file');
+  expect(out('nano a > b')).toContain('cannot be used');
+});
+test('editor saving and keys', () => {
+  const r = session('pwd');
+  saveFile(r.state, '/home/student/new.txt', 'hi\n');
+  expect(run(r.state, 'cat new.txt').output).toBe('hi');
+  let message = '';
+  try { saveFile(r.state, '/home/x', 'no'); } catch (e) { message = e.message; }
+  expect(message).toContain('Permission denied');
+  expect(viCommand('q', true).error).toContain('No write');
+  expect(String(viCommand('wq', true).save)).toBe('true');
+  expect(deleteLine('a\nb\nc', 2)).toBe('a\nc');
+  expect(String(findLine(['a', 'bc'], 'c', 0))).toBe('1');
+});
+test('script records until exit', () => {
+  const log = out('script log', 'pwd', 'exit', 'whoami', 'cat log');
+  expect(log).toBe('$ pwd\n/home/student');
+  expect(out('script a b')).toContain('one file');
+  expect(out('script /nope/log')).toContain('No such file');
+});
+test('gzip and gunzip', () => {
+  expect(out('gzip welcome.txt', 'ls')).toContain('welcome.txt.gz');
+  expect(out('gzip welcome.txt', 'gunzip welcome.txt.gz', 'cat welcome.txt')).toContain('Welcome');
+  expect(out('gzip -k welcome.txt', 'ls')).toContain('welcome.txt  welcome.txt.gz');
+  expect(out('gzip nope')).toContain('No such file');
+  expect(out('touch f.gz', 'gunzip f.gz')).toContain('not a simulator');
+});
+test('zip and unzip', () => {
+  const make = ['echo data > Projects/f', 'zip -r p Projects'];
+  expect(out(...make, 'unzip -l p.zip')).toBe('Projects/');
+  expect(out(...make, 'unzip -d out p.zip', 'cat out/Projects/f')).toBe('data');
+  expect(out(...make, 'unzip p.zip')).toContain('exists, skipped');
+  expect(out('zip a.zip')).toContain('use zip');
+  expect(out('unzip welcome.txt')).toContain('not a simulator');
+});
+test('ip and ifconfig', () => {
+  expect(out('ip addr')).toContain('192.0.2.10');
+  expect(out('ip route')).toContain('default via');
+  expect(out('ip link set')).toContain('only "show"');
+  expect(out('ifconfig lo')).toContain('127.0.0.1');
+  expect(out('ifconfig wlan9')).toContain('Device not found');
 });
