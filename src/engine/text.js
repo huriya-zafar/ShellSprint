@@ -1,13 +1,8 @@
-import { get } from './fs.js';
+import { get, read, can } from './fs.js';
 
 const split = (text) => (text ? text.replace(/\n$/, '').split('\n') : []);
 const join = (lines) => (lines.length ? lines.join('\n') + '\n' : '');
 
-function read(s, cmd, path) {
-  const { node } = get(s, cmd, path);
-  if (node.type === 'dir') throw new Error(`${cmd}: ${path}: Is a directory`);
-  return node.content;
-}
 export function input(s, cmd, args, stdin) {
   if (args.length) return args.map((a) => read(s, cmd, a)).join('');
   if (stdin === null) throw new Error(`${cmd}: name a file or pipe text into it`);
@@ -30,7 +25,8 @@ const grep = (cmd) => (s, f, [pattern, ...paths], out, now, stdin) => {
   try { regex = new RegExp(source, f.has('i') ? 'i' : ''); } catch { throw new Error(`${cmd}: invalid pattern`); }
   const sources = [];
   const walk = (path, node) => {
-    if (node.type === 'file') sources.push([path, node.content]);
+    if (!can(s, node, 4)) out.push(`${cmd}: ${path}: Permission denied`);
+    else if (node.type === 'file') sources.push([path, node.content]);
     else if (!f.has('r')) out.push(`${cmd}: ${path}: Is a directory`);
     else for (const [name, child] of node.children) walk(`${path}/${name}`, child);
   };
@@ -74,8 +70,15 @@ export const TEXT_COMMANDS = {
   }),
   grep: def('grep [-invcr] pattern [file...]', 'invcr', 'Uses JavaScript patterns, which differ from GNU grep.', grep('grep'), 'P'),
   egrep: def('egrep [-invcr] pattern [file...]', 'invcr', 'JavaScript patterns. On real Linux prefer grep -E.', grep('egrep'), 'P'),
-  whoami: def('whoami', '', 'Virtual user.', () => 'student\n'),
-  id: def('id', '', 'Current virtual user only.', () => 'uid=1000(student) gid=1000(student) groups=1000(student)\n'),
+  whoami: def('whoami', '', 'Virtual user.', (s) => `${s.user}\n`),
+  id: def('id [user]', '', 'Virtual users only. No options.', (s, f, args) => {
+    if (args.length > 1) throw new Error('id: give at most one user name');
+    const name = args[0] ?? s.user;
+    if (!s.users.has(name)) throw new Error(`id: '${name}': no such user`);
+    const { uid, groups } = s.users.get(name);
+    const tag = (g) => `${s.groups.get(g)}(${g})`;
+    return `uid=${uid}(${name}) gid=${tag(groups[0])} groups=${groups.map(tag).join(',')}\n`;
+  }),
   hostname: def('hostname', '', 'Read only.', () => 'shellsprint\n'),
   uname: def('uname [-asr]', 'asr', 'Fictional kernel.', (s, f) =>
     (f.has('a') ? 'Linux shellsprint 6.0.0-sim x86_64 GNU/Linux' : [f.has('s') || !f.size ? 'Linux' : '', f.has('r') ? '6.0.0-sim' : ''].filter(Boolean).join(' ')) + '\n'),

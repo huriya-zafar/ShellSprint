@@ -1,22 +1,17 @@
-import { get } from './fs.js';
+import { get, read, can, modeOf } from './fs.js';
 import { input } from './text.js';
 
 const bytes = (n) => (n.type === 'dir' ? 4096 : new TextEncoder().encode(n.content).length);
 const lines = (list) => (list.length ? list.join('\n') + '\n' : '');
 const def = (syntax, flags, limit, fn, type = 'F', raw = false) => ({ syntax, flags, limit, fn, type, raw });
 
-function* walk(path, node) {
+function* walk(s, path, node) {
   yield [path, node];
-  if (node.type === 'dir') for (const name of [...node.children.keys()].sort()) yield* walk(`${path.replace(/\/$/, '')}/${name}`, node.children.get(name));
-}
-function content(s, cmd, path) {
-  const { node } = get(s, cmd, path);
-  if (node.type === 'dir') throw new Error(`${cmd}: ${path}: Is a directory`);
-  return node.content;
+  if (node.type === 'dir' && can(s, node, 4)) for (const name of [...node.children.keys()].sort()) yield* walk(s, `${path.replace(/\/$/, '')}/${name}`, node.children.get(name));
 }
 function two(s, cmd, args) {
   if (args.length !== 2) throw new Error(`${cmd}: needs exactly two files`);
-  return args.map((a) => content(s, cmd, a));
+  return args.map((a) => read(s, cmd, a));
 }
 
 function diff(s, f, args) {
@@ -71,7 +66,7 @@ function find(s, f, args) {
     }
   }
   return lines((roots.length ? roots : ['.']).flatMap((root) =>
-    [...walk(root, get(s, 'find', root).node)].filter(([p, n]) => tests.every((t) => t(p, n))).map(([p]) => p)));
+    [...walk(s, root, get(s, 'find', root).node)].filter(([p, n]) => tests.every((t) => t(p, n))).map(([p]) => p)));
 }
 
 function calendar(month, year) {
@@ -151,7 +146,7 @@ function bc(s, f, args, o, now, stdin) {
   return lines(results);
 }
 
-const ABOUT = Object.fromEntries('pwd:print the current directory|ls:list files|cd:change directory|mkdir:make directories|rmdir:remove empty directories|rm:remove files|touch:create files or update times|cp:copy files|mv:move or rename files|cat:print files|echo:print text|clear:clear the screen|head:show first lines|tail:show last lines|sort:sort lines|uniq:collapse repeated lines|wc:count lines, words and bytes|grep:search text|egrep:search with extended patterns|whoami:show the user name|id:show user and group numbers|hostname:show the machine name|uname:show system information|history:list earlier commands|cmp:compare two files byte by byte|diff:compare two files line by line|locate:find paths by name|find:search a directory tree|file:describe a file type|stat:show file details|which:show where a command is|man:show a command manual|uptime:show running time|cal:show a calendar|bc:calculate'.split('|').map((x) => x.split(':')));
+const ABOUT = Object.fromEntries('pwd:print the current directory|ls:list files|cd:change directory|mkdir:make directories|rmdir:remove empty directories|rm:remove files|touch:create files or update times|cp:copy files|mv:move or rename files|cat:print files|echo:print text|clear:clear the screen|head:show first lines|tail:show last lines|sort:sort lines|uniq:collapse repeated lines|wc:count lines, words and bytes|grep:search text|egrep:search with extended patterns|whoami:show the user name|id:show user and group numbers|hostname:show the machine name|uname:show system information|history:list earlier commands|cmp:compare two files byte by byte|diff:compare two files line by line|locate:find paths by name|find:search a directory tree|file:describe a file type|stat:show file details|which:show where a command is|man:show a command manual|uptime:show running time|cal:show a calendar|bc:calculate|chmod:change permissions|chown:change a file owner|chgrp:change a file group|useradd:create a user|usermod:change a user|userdel:delete a user|passwd:change a password (demonstration)|sudo:run a command as root'.split('|').map((x) => x.split(':')));
 
 export const searchCommands = (registry) => ({
   cmp: def('cmp file1 file2', '', 'No options.', (s, f, args) => {
@@ -164,7 +159,7 @@ export const searchCommands = (registry) => ({
   locate: def('locate [-i] text', 'i', 'Searches the live virtual files, not a database.', (s, f, [text]) => {
     if (!text) throw new Error('locate: missing text to find');
     const fold = (t) => (f.has('i') ? t.toLowerCase() : t);
-    return lines([...walk('/', s.root)].map(([p]) => p).filter((p) => fold(p).includes(fold(text))));
+    return lines([...walk(s, '/', s.root)].map(([p]) => p).filter((p) => fold(p).includes(fold(text))));
   }, 'P'),
   find: def('find [path] [-name PAT] [-type f|d] [-size N(c|k)]', '', 'No -exec or -delete.', find, 'P', true),
   file: def('file path...', '', 'Recognises only directories, empty files and text.', (s, f, args) => {
@@ -175,11 +170,11 @@ export const searchCommands = (registry) => ({
       return `${a}: ${kind}`;
     }));
   }, 'P'),
-  stat: def('stat path...', '', 'Shorter layout. Permissions are fixed for now.', (s, f, args) => {
+  stat: def('stat path...', '', 'Shorter layout.', (s, f, args) => {
     if (!args.length) throw new Error('stat: missing operand');
     return lines(args.map((a) => {
       const { node } = get(s, 'stat', a);
-      return `File: ${a}\nSize: ${bytes(node)}\nType: ${node.type === 'dir' ? 'directory' : 'regular file'}\nAccess: ${node.type === 'dir' ? '0755' : '0644'}\nModify: ${new Date(node.mtime).toISOString()}`;
+      return `File: ${a}\nSize: ${bytes(node)}\nType: ${node.type === 'dir' ? 'directory' : 'regular file'}\nAccess: ${modeOf(node).toString(8).padStart(4, '0')}\nOwner: ${node.owner ?? 'student'}:${node.group ?? node.owner ?? 'student'}\nModify: ${new Date(node.mtime).toISOString()}`;
     }));
   }),
   which: def('which command...', '', 'Looks in a virtual /usr/bin. Shell built-ins print nothing.', (s, f, args) => {

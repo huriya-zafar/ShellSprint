@@ -1,9 +1,12 @@
-import { HOME, dir, file, lookup, starterRoot, get, file as newFile } from './fs.js';
+import { HOME, dir, file, lookup, starterRoot, get, file as newFile, read, allow, modeOf, everyNode } from './fs.js';
+import { USER_COMMANDS, accounts } from './users.js';
 import { TEXT_COMMANDS } from './text.js';
 import { searchCommands } from './search.js';
 
 export function createState() {
-  return { root: starterRoot(), cwd: HOME, oldcwd: null, pending: [], history: [] };
+  const root = starterRoot();
+  for (const n of [root, root.children.get('home')]) Object.assign(n, { owner: 'root', group: 'root' });
+  return { ...accounts(), root, cwd: HOME, oldcwd: null, pending: [], history: [] };
 }
 export const prompt = (s) => `student@shellsprint:${s.cwd.startsWith(HOME) ? '~' + s.cwd.slice(HOME.length) : s.cwd}$`;
 
@@ -33,15 +36,23 @@ function tokenize(line) {
 
 const isInside = (path, parent) => path === parent || path.startsWith(parent === '/' ? '/' : parent + '/');
 
+function copy(node) {
+  const clone = structuredClone(node);
+  for (const n of everyNode(clone)) { delete n.owner; delete n.group; }
+  return clone;
+}
+
 // Copies or moves src onto dst, merging directories for cp.
-function place(cmd, src, dstParent, name) {
+function place(s, cmd, src, dstParent, name) {
   const old = dstParent.children.get(name);
+  allow(s, cmd, name, old?.type === 'file' && cmd === 'cp' ? old : dstParent, 2);
+  if (cmd === 'cp') allow(s, cmd, name, src, 4);
   if (old && old.type !== src.type) throw new Error(`${cmd}: cannot overwrite ${name}: types differ`);
   if (old?.type === 'dir') {
     if (cmd === 'mv' && old.children.size) throw new Error(`mv: ${name}: Directory not empty`);
-    if (cmd === 'cp') { for (const [k, v] of src.children) place(cmd, v, old, k); return; }
+    if (cmd === 'cp') { for (const [k, v] of src.children) place(s, cmd, v, old, k); return; }
   }
-  dstParent.children.set(name, cmd === 'cp' ? structuredClone(src) : src);
+  dstParent.children.set(name, cmd === 'cp' ? copy(src) : src);
 }
 
 function transfer(s, { cmd, from, to }) {
@@ -50,7 +61,8 @@ function transfer(s, { cmd, from, to }) {
   if (dst.error) throw new Error(`${cmd}: ${to}: ${dst.error}`);
   if (dst.path === src.path) throw new Error(`${cmd}: source and destination are the same`);
   if (src.node.type === 'dir' && isInside(dst.path, src.path)) throw new Error(`${cmd}: cannot put ${from} inside itself`);
-  place(cmd, src.node, dst.parent, dst.name);
+  if (cmd === 'mv') allow(s, cmd, from, src.parent, 2);
+  place(s, cmd, src.node, dst.parent, dst.name);
   if (cmd === 'mv') src.parent.children.delete(src.name);
 }
 
@@ -73,6 +85,8 @@ function copyOrMove(cmd, s, flags, args, out) {
 
 function remove(s, { path }) {
   const t = get(s, 'rm', path);
+  allow(s, 'rm', path, t.parent, 2);
+  for (const n of everyNode(t.node)) if (n.type === 'dir' && n.children.size) allow(s, 'rm', path, n, 2);
   t.parent.children.delete(t.name);
 }
 
@@ -81,10 +95,11 @@ function list(s, flags, args) {
     if (!flags.has('l')) return name;
     const bytes = n.type === 'dir' ? 4096 : new TextEncoder().encode(n.content).length;
     const shown = flags.has('h') && bytes >= 1024 ? `${(bytes / 1024).toFixed(1)}K` : bytes;
-    return `${n.type === 'dir' ? 'drwxr-xr-x' : '-rw-r--r--'} student student ${String(shown).padStart(5)} ${new Date(n.mtime).toISOString().slice(0, 10)} ${name}`;
+    return `${n.type === 'dir' ? 'd' : '-'}${[...modeOf(n).toString(2).padStart(9, '0')].map((b, i) => (b === '1' ? 'rwx'[i % 3] : '-')).join('')} ${n.owner ?? 'student'} ${n.group ?? n.owner ?? 'student'} ${String(shown).padStart(5)} ${new Date(n.mtime).toISOString().slice(0, 10)} ${name}`;
   };
   const blocks = [];
   const visit = (label, node, heading) => {
+    allow(s, 'ls', label, node, 4);
     const names = [...node.children.keys()].filter((k) => flags.has('a') || !k.startsWith('.')).sort();
     const rows = names.map((k) => row(k, node.children.get(k)));
     if (flags.has('a')) rows.unshift(row('.', node), row('..', node));
@@ -104,11 +119,12 @@ const def = (syntax, flags, limit, fn) => ({ syntax, flags, limit, fn });
 
 export const COMMANDS = {
   pwd: def('pwd', '', 'No -P option.', (s) => s.cwd),
-  ls: def('ls [-lahR] [path]', 'lahR', 'No colours. Permissions and owner are fixed for now.', list),
+  ls: def('ls [-lahR] [path]', 'lahR', 'No colours.', list),
   cd: def('cd [dir | .. | ~ | -]', '', 'No CDPATH.', (s, f, [to = '~']) => {
     if (to === '-' && !s.oldcwd) throw new Error('cd: no previous directory');
     const t = get(s, 'cd', to === '-' ? s.oldcwd : to);
     if (t.node.type !== 'dir') throw new Error(`cd: ${to}: Not a directory`);
+    allow(s, 'cd', to, t.node, 1);
     [s.oldcwd, s.cwd] = [s.cwd, t.path];
     return to === '-' ? s.cwd : '';
   }),
@@ -120,7 +136,7 @@ export const COMMANDS = {
       for (const p of paths) {
         const t = lookup(s, p);
         if (t.error) throw new Error(`mkdir: ${p}: ${t.error}`);
-        if (!t.node) t.parent.children.set(t.name, dir([], now));
+        if (!t.node) { allow(s, 'mkdir', p, t.parent, 2); t.parent.children.set(t.name, dir([], now)); }
         else if (!f.has('p') || t.node.type !== 'dir') throw new Error(`mkdir: ${p}: File exists`);
       }
     }
@@ -132,6 +148,7 @@ export const COMMANDS = {
       if (t.node.type !== 'dir') throw new Error(`rmdir: ${a}: Not a directory`);
       if (t.node.children.size) throw new Error(`rmdir: ${a}: Directory not empty`);
       if (!t.parent || isInside(s.cwd, t.path)) throw new Error(`rmdir: ${a}: is in use`);
+      allow(s, 'rmdir', a, t.parent, 2);
       t.parent.children.delete(t.name);
     }
   }),
@@ -151,6 +168,7 @@ export const COMMANDS = {
     for (const a of args) {
       const t = lookup(s, a);
       if (t.error) throw new Error(`touch: ${a}: ${t.error}`);
+      allow(s, 'touch', a, t.node ?? t.parent, 2);
       if (t.node) t.node.mtime = now;
       else t.parent.children.set(t.name, file('', now));
     }
@@ -162,9 +180,7 @@ export const COMMANDS = {
     need('cat', args);
     const text = args.map((a) => {
       if (a === null) return stdin;
-      const { node } = get(s, 'cat', a);
-      if (node.type === 'dir') throw new Error(`cat: ${a}: Is a directory`);
-      return node.content;
+      return read(s, 'cat', a);
     }).join('');
     return f.has('n') && text ? text.replace(/\n$/, '').split('\n').map((l, i) => `${String(i + 1).padStart(6)}  ${l}\n`).join('') : text;
   }),
@@ -173,11 +189,27 @@ export const COMMANDS = {
 };
 
 Object.assign(TEXT_COMMANDS, searchCommands(COMMANDS));
-Object.assign(COMMANDS, TEXT_COMMANDS);
+Object.assign(COMMANDS, TEXT_COMMANDS, USER_COMMANDS);
+
+// Commands that accept only this many arguments.
+const MAX_ARGS = { pwd: 0, whoami: 0, hostname: 0, uname: 0, uptime: 0, clear: 0, history: 0, cd: 1, man: 1, locate: 1 };
 
 // Runs one stage of a pipeline and returns its standard output.
 function execute(s, [name, ...rest], stdin, out, now) {
   if (!Object.hasOwn(COMMANDS, name)) throw new Error(`${name}: command not available in this simulator yet`);
+  if (name === 'sudo') {
+    if (!rest.length || rest[0].startsWith('-')) throw new Error('sudo: give a command to run; options are not supported');
+    if (rest[0] === 'cd' || rest[0] === 'history') throw new Error(`sudo: ${rest[0]}: command not found`);
+    if (s.user !== 'root' && !s.users.get(s.user).groups.includes('sudo')) throw new Error('sudo: you are not allowed to use sudo');
+    const before = new Set(everyNode(s.root));
+    const user = s.user;
+    s.user = 'root';
+    try { return execute(s, rest, stdin, out, now); }
+    finally {
+      s.user = user;
+      for (const n of everyNode(s.root)) if (!before.has(n) && !n.owner) Object.assign(n, { owner: 'root', group: 'root' });
+    }
+  }
   const command = COMMANDS[name];
   const flags = new Map();
   const args = [];
@@ -199,8 +231,14 @@ function execute(s, [name, ...rest], stdin, out, now) {
       }
     } else args.push(word);
   }
+  if (args.length > (MAX_ARGS[name] ?? Infinity)) {
+    if (name === 'hostname') throw new Error('hostname: changing the host name is not supported in this simulator');
+    if (['pwd', 'cd', 'history'].includes(name)) throw new Error(`${name}: too many arguments`);
+    throw new Error(`${name}: extra operand '${args[MAX_ARGS[name]]}'`);
+  }
   const result = command.fn(s, flags, args, out, now, stdin) || '';
   const raw = name === 'cat' || name === 'echo' || Object.hasOwn(TEXT_COMMANDS, name);
+  // Messages from other commands get a final newline below.
   return raw || !result ? result : result + '\n';
 }
 
@@ -212,7 +250,8 @@ export function run(previous, line, now = Date.now()) {
       const action = s.pending.shift();
       if (/^y(es)?$/i.test(line.trim())) (action.cmd === 'rm' ? remove : transfer)(s, action);
     } else {
-      if (line.trim()) s.history.push(line);
+      const secret = /^\s*(sudo\s+)?passwd\s+(\S+)/.exec(line);
+      if (line.trim()) s.history.push(secret && !s.users.has(secret[2]) ? 'passwd' : line);
       const words = tokenize(line);
       if (!words.length) return { state: s, output: '' };
       let redirect = null;
@@ -231,6 +270,7 @@ export function run(previous, line, now = Date.now()) {
       if (redirect) {
         const t = lookup(s, redirect.path);
         if (t.error || t.node?.type === 'dir') throw new Error(`shell: ${redirect.path}: ${t.error ?? 'Is a directory'}`);
+        allow(s, 'shell', redirect.path, t.node ?? t.parent, 2);
         if (!t.node) t.parent.children.set(t.name, newFile('', now));
         target = t.node ?? t.parent.children.get(t.name);
         if (!redirect.append) target.content = '';

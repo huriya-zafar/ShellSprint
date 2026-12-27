@@ -5,10 +5,10 @@ import { createState, run, COMMANDS } from './engine.js';
 const session = (...lines) => lines.reduce((r, line) => run(r.state, line, 0), { state: createState() });
 const out = (...lines) => session(...lines).output;
 
-test('catalog: 61 unique IDs, 35 registered, no extras', () => {
+test('catalog: 61 unique IDs, 43 registered, no extras', () => {
   expect(REQUIRED.length).toBe(61);
   expect(new Set(REQUIRED).size).toBe(61);
-  expect(Object.keys(COMMANDS).length).toBe(35);
+  expect(Object.keys(COMMANDS).length).toBe(43);
   expect(Object.keys(COMMANDS).filter((id) => !REQUIRED.includes(id)).join()).toBe('');
 });
 test('pwd and cd', () => {
@@ -151,4 +151,98 @@ test('bc', () => {
 });
 test('every registered command has a manual description', () => {
   for (const name of Object.keys(COMMANDS)) expect(String(out(`man ${name}`).includes('undefined'))).toBe('false');
+});
+
+const node = (r, path) => path.split('/').filter(Boolean).reduce((n, k) => n.children.get(k), r.state.root);
+const welcome = '/home/student/welcome.txt';
+test('chmod changes the mode and is enforced', () => {
+  expect(String(node(session('chmod 600 welcome.txt'), welcome).mode)).toBe('384');
+  expect(out('chmod u-r welcome.txt', 'cat welcome.txt')).toContain('Permission denied');
+  expect(out('chmod a-w welcome.txt', 'echo x > welcome.txt')).toContain('Permission denied');
+  expect(out('chmod u-x Projects', 'cd Projects')).toContain('Permission denied');
+  expect(out('chmod 999 welcome.txt')).toContain('invalid mode');
+});
+test('chown and chgrp need the right user', () => {
+  expect(node(session('sudo chown root:root welcome.txt'), welcome).owner).toBe('root');
+  expect(out('chown root welcome.txt')).toContain('Permission denied');
+  expect(node(session('chgrp sudo welcome.txt'), welcome).group).toBe('sudo');
+  expect(out('chgrp nobody welcome.txt')).toContain('invalid group');
+});
+test('useradd, usermod, userdel change virtual users', () => {
+  const add = 'sudo useradd -m asha';
+  expect(node(session(add), '/home/asha').owner).toBe('asha');
+  expect(out('useradd asha')).toContain('Permission denied');
+  expect(out(add, add)).toContain('already exists');
+  expect(session(add, 'sudo usermod -aG sudo asha').state.users.get('asha').groups.join()).toBe('asha,sudo');
+  expect(out('sudo usermod -s /bin/sh nobody')).toContain('does not exist');
+  const gone = session(add, 'sudo userdel -r asha');
+  expect(String(gone.state.users.has('asha'))).toBe('false');
+  expect(String(node(gone, '/home').children.has('asha'))).toBe('false');
+  expect(out('sudo userdel student')).toContain('protected');
+});
+test('passwd stores no password', () => {
+  const r = session('passwd');
+  expect(r.output).toContain('No password was requested');
+  expect(String(r.state.users.get('student').passwordChanged)).toBe('true');
+  expect(out('passwd root')).toContain('Permission denied');
+  expect(session('passwd hunter2').state.history.join()).toBe('passwd');
+});
+test('sudo raises rights for one command only', () => {
+  expect(out('sudo whoami')).toBe('root');
+  expect(out('sudo whoami', 'whoami')).toBe('student');
+  expect(out('mkdir /data')).toContain('Permission denied');
+  expect(node(session('sudo mkdir /data'), '/data').owner).toBe('root');
+  expect(out('sudo')).toContain('give a command');
+});
+
+test('id reports the named user before and after useradd and userdel', () => {
+  const add = 'sudo useradd testuser';
+  const del = 'sudo userdel testuser';
+  expect(out('id testuser')).toBe("id: 'testuser': no such user");
+  expect(out(add, 'id testuser')).toBe('uid=1001(testuser) gid=1001(testuser) groups=1001(testuser)');
+  expect(out(add, del, 'id testuser')).toBe("id: 'testuser': no such user");
+  expect(out(add, 'id')).toBe('uid=1000(student) gid=1000(student) groups=1000(student),27(sudo)');
+  expect(out(add, 'id student')).toContain('uid=1000(student)');
+  expect(out(add, 'id root')).toBe('uid=0(root) gid=0(root) groups=0(root)');
+  expect(out('sudo id')).toContain('uid=0(root)');
+  expect(out('id student root')).toContain('at most one');
+});
+
+test('extra arguments are rejected', () => {
+  expect(out('whoami x')).toBe("whoami: extra operand 'x'");
+  expect(out('uname -a x')).toBe("uname: extra operand 'x'");
+  expect(out('pwd x')).toBe('pwd: too many arguments');
+  expect(out('hostname x')).toContain('not supported');
+  expect(out('sudo whoami x')).toContain('extra operand');
+  for (const cmd of ['uptime x', 'clear x', 'history x', 'cd Projects x', 'man ls x', 'locate a b']) expect(out(cmd)).toContain(cmd.split(' ')[0]);
+  expect(out('uname -a')).toContain('Linux shellsprint');
+  expect(out('cd Projects', 'pwd')).toBe('/home/student/Projects');
+});
+const add = 'sudo useradd -m testuser';
+const del = 'sudo userdel testuser';
+const delAll = 'sudo userdel -r testuser';
+const has = (r) => String(node(r, '/home').children.has('testuser'));
+test('a retained home does not pass to a new account', () => {
+  const r = session(add, del, add);
+  expect(r.output).toContain('already exists');
+  expect(String(r.state.users.get('testuser').uid)).toBe('1002');
+  expect(node(r, '/home/testuser').owner).toBe('1001');
+  expect(node(r, '/home/testuser').group).toBe('1001');
+  expect(has(session(add, del, add, delAll))).toBe('true');
+  expect(node(session(add, del, add, 'sudo chown testuser:testuser /home/testuser'), '/home/testuser').owner).toBe('testuser');
+});
+test('userdel -r removes only what the user owns', () => {
+  expect(has(session(add, delAll))).toBe('false');
+  const kept = session(add, 'sudo touch /home/testuser/rootfile', delAll);
+  expect(kept.output).toContain('not removed');
+  expect(has(kept)).toBe('true');
+  expect(String(kept.state.users.has('testuser'))).toBe('false');
+  const renamed = session(add, 'sudo usermod -l bo testuser', 'sudo userdel -r bo');
+  expect(has(renamed)).toBe('false');
+});
+test('a group with other members is kept', () => {
+  const r = session(add, 'sudo useradd asha', 'sudo usermod -aG testuser asha', del);
+  expect(String(r.state.groups.has('testuser'))).toBe('true');
+  expect(node(r, '/home/testuser').group).toBe('testuser');
+  expect(out(add, 'sudo useradd asha', 'sudo usermod -aG testuser asha', del, add)).toContain('already exists');
 });
