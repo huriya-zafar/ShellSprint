@@ -3,6 +3,9 @@ import Home from '../pages/Home.jsx';
 import Learn from '../pages/Learn.jsx';
 import Missions from '../pages/Missions.jsx';
 import Quiz from '../pages/Quiz.jsx';
+import Login from '../pages/Login.jsx';
+import Register from '../pages/Register.jsx';
+import AccountMenu from '../features/auth/AccountMenu.jsx';
 import Terminal from '../pages/Terminal.jsx';
 
 export default function App() {
@@ -17,6 +20,7 @@ export default function App() {
           <NavLink to="/quiz" className="aria-[current=page]:underline">Quizzes</NavLink>
           <NavLink to="/terminal" className="aria-[current=page]:underline">Practice Terminal</NavLink>
         </nav>
+        <AccountMenu />
       </header>
       <main className="py-8">
         <Routes>
@@ -24,6 +28,8 @@ export default function App() {
           <Route path="/learn/:id?" element={<Learn />} />
           <Route path="/missions/:id?" element={<Missions />} />
           <Route path="/quiz" element={<Quiz />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
           <Route path="/terminal" element={<Terminal />} />
           <Route path="*" element={<p>Page not found. <Link to="/" className="underline">Go to Home</Link></p>} />
         </Routes>
