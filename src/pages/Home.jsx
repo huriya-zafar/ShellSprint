@@ -49,12 +49,12 @@ export default function Home() {
 
   return (
     <>
-      <section className="grid items-center gap-10 py-10 lg:grid-cols-[2fr_3fr]">
+      <section className="home-hero grid items-center gap-10 py-10 lg:grid-cols-[2fr_3fr]">
         <div className="min-w-0">
           <p className="font-mono text-sm">$ man shellsprint</p>
-          <h1 className="mt-3 text-4xl font-bold leading-tight">Practise Linux commands without risking a real system</h1>
+          <h1 className="home-title mt-3 text-4xl font-bold leading-tight">Practise Linux commands without risking a real system</h1>
           <p className="mt-4 max-w-lg">Type commands into a simulated terminal and watch its virtual files change. Nothing runs on your computer.</p>
-          <Link to="/terminal" className="mt-8 inline-block border border-ink bg-surface px-5 py-3">Open the terminal</Link>
+          <Link to="/terminal" className="home-cta mt-8 inline-block border border-ink bg-surface px-5 py-3">Open the terminal</Link>
         </div>
         <div className="home-view" onPointerMove={tilt} onPointerLeave={rest}>
           <div ref={stage} className="home-stage">
