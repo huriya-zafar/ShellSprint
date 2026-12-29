@@ -2,6 +2,10 @@
 
 **Learn Linux commands. Practice in a safe terminal. Complete missions. Track your progress.**
 
+🚀 **Live Demo:** [https://shell-sprint.vercel.app](https://shell-sprint.vercel.app)
+
+**GitHub Repository:** [https://github.com/huriya-zafar/ShellSprint](https://github.com/huriya-zafar/ShellSprint)
+
 ShellSprint is an interactive web-based learning platform designed to help beginners understand and practice Linux commands through structured lessons, a simulated terminal, practical missions, quizzes, and progress tracking.
 
 Instead of learning commands through theory alone, users can explore commands, see their usage, experiment in a controlled terminal environment, and test their understanding through interactive activities.
@@ -348,6 +352,8 @@ Replace the placeholder values with the configuration from your Firebase project
 
 If Firebase configuration is not provided, the application can still run in guest mode, but authenticated cloud progress features will not be available.
 
+For production deployment, configure the required Vite environment variables in your hosting provider.
+
 ### 5. Deploy Firestore Security Rules
 
 First, authenticate with Firebase:
@@ -476,6 +482,8 @@ To preview the production build locally:
 npm run preview
 ```
 
+**Live Production Website:** [https://shell-sprint.vercel.app](https://shell-sprint.vercel.app)
+
 ---
 
 ## Security and Limitations
@@ -507,3 +515,6 @@ Potential future enhancements include:
 - More interactive Linux filesystem visualizations.
 - Improved accessibility and learning support.
 
+---
+
+**Developed as an Operating Systems Semester Project.**
