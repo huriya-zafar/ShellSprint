@@ -1,0 +1,1 @@
+export const REQUIRED = 'pwd ls cd mkdir rmdir rm touch cp mv vi nano cat less head tail sort uniq cmp diff locate find file stat which grep egrep wc whoami id hostname uname uptime clear history man echo bc cal script wget sudo exit reboot gzip gunzip zip unzip chmod chown chgrp useradd usermod userdel passwd ip ifconfig ping systemctl apt git python3'.split(' ');
