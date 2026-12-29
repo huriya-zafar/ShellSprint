@@ -247,6 +247,7 @@ function execute(s, [name, ...rest], stdin, out, now) {
 export function run(previous, line, now = Date.now()) {
   const s = structuredClone(previous);
   const out = [];
+  let failed = false;
   try {
     if (s.pending.length) {
       const action = s.pending.shift();
@@ -289,11 +290,13 @@ export function run(previous, line, now = Date.now()) {
       let stdout = null;
       for (const stage of stages) stdout = execute(s, stage, stdout, out, now);
       if (stages.length > 1) Object.assign(s, { cwd, oldcwd, exited });
+      failed = out.length > 0;
       if (target) { target.content += stdout; target.mtime = now; }
       else if (stdout) out.push(stdout.replace(/\n$/, ''));
       if (stages.length === 1 && stages[0][0] === 'clear') return { state: s, output: '', clear: true };
     }
   } catch (error) {
+    failed = true;
     out.push(error.message);
   }
   if (s.pending.length) {
@@ -309,5 +312,5 @@ export function run(previous, line, now = Date.now()) {
     try { saveFile(s, rec.path, rec.log, rec.user, now); }
     catch { delete s.recording; return { state: s, output: `${output}\nscript: cannot write ${rec.path}; recording stopped`, ui }; }
   }
-  return { state: s, output, ui };
+  return { state: s, output, ui, failed };
 }

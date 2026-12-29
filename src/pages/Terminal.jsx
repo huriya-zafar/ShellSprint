@@ -18,7 +18,7 @@ export default function Terminal({ create = createState, onChange, showCommands 
     const result = run(state, input);
     const shown = `${state.pending.length ? '' : prompt(state)} ${input}`;
     setState(result.state);
-    onChange?.(result.state, result.output);
+    onChange?.(result.state, result.output, { line: input, failed: result.failed });
     setScreen(result.ui ?? null);
     setLines(result.clear ? [] : [...lines, shown, ...(result.output ? [result.output] : [])]);
     const next = input.trim() ? [...past, input] : past;

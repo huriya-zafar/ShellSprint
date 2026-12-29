@@ -16,9 +16,13 @@ export const LESSONS = Object.entries(text).flatMap(([category, block]) => block
 export const CATEGORIES = Object.keys(text);
 
 // Runs an example on a fresh virtual machine, so the shown output is what the simulator does.
-export function transcript(steps) {
-  let state = SETUP.reduce((s, line) => run(s, line, NOW).state, createState());
+export function practiceState() {
+  const state = SETUP.reduce((s, line) => run(s, line, NOW).state, createState());
   state.history = [];
+  return state;
+}
+export function transcript(steps) {
+  let state = practiceState();
   return steps.map((line) => {
     const before = state.pending.length || state.exited ? '>' : prompt(state);
     const result = run(state, line, NOW);

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { MISSIONS, LEVELS, startMission } from '../data/missions.js';
+import { useRecord } from '../features/progress/useRecord.js';
+import { completeMission } from '../services/progress.js';
 import Terminal from './Terminal.jsx';
 
 const button = 'border border-line px-3 py-2';
@@ -13,6 +15,7 @@ function Mission({ mission }) {
   const [hint, setHint] = useState(false);
   const [solution, setSolution] = useState(false);
   const done = mission.check(attempt.state, attempt.outputs);
+  const saved = useRecord(mission.id, done, (uid) => completeMission(uid, mission.id));
   const reset = () => { setAttempt(fresh()); setRound(round + 1); setHint(false); setSolution(false); };
 
   return (
@@ -36,6 +39,7 @@ function Mission({ mission }) {
         </div>
       )}
       <p role="status" className={done ? 'mt-4 border border-ink bg-surface p-3 font-bold' : ''}>{done ? 'Mission complete.' : ''}</p>
+      {done && <p className="mt-2 text-sm">{saved}</p>}
       {open && (
         <div className="mt-4">
           <Terminal key={round} create={() => attempt.state} showCommands={false}
@@ -53,7 +57,7 @@ export default function Missions() {
   return (
     <div>
       <h1 className="text-2xl font-bold">Mission Mode</h1>
-      <p className="mt-2">{id ? 'No mission with that name. ' : ''}Each mission starts on its own virtual machine. Progress is not saved yet.</p>
+      <p className="mt-2">{id ? 'No mission with that name. ' : ''}Each mission starts on its own virtual machine. Log in to save completed missions.</p>
       {LEVELS.map((level) => (
         <section key={level} className="mt-6">
           <h2 className="font-bold">{level}</h2>

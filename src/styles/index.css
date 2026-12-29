@@ -8,3 +8,15 @@
 body { background: #000000; color: #E1DCC9; font-family: var(--font-sans); }
 :focus-visible { outline: 2px solid #E1DCC9; outline-offset: 2px; }
 ::selection { background: #412D15; color: #E1DCC9; }
+.hero-stage { perspective: 700px; height: 11rem; }
+.hero-scene { position: relative; height: 100%; transform-style: preserve-3d; transform: rotateX(var(--rx, 6deg)) rotateY(var(--ry, -14deg)); transition: transform 0.2s ease-out; }
+.hero-plane { position: absolute; width: 70%; height: 6rem; padding: 0.75rem; border: 1px solid #412D15; background: #1F150C; transition: border-color 0.2s; }
+.hero-back { left: 4%; top: 0; transform: translateZ(-60px) translateY(var(--lift, 0px)); }
+.hero-mid { left: 16%; top: 2rem; transform: translateZ(-10px); }
+.hero-front { left: 26%; top: 4rem; background: #000000; border-color: #E1DCC9; transform: translateZ(50px) translateY(calc(var(--lift, 0px) * -0.5)); }
+.hero-stage:hover .hero-plane { border-color: #E1DCC9; }
+.grow-bar { transform-origin: left; animation: grow 0.8s ease-out; }
+@keyframes grow { from { transform: scaleX(0); } }
+.panel { border: 1px solid #412D15; padding: 1rem; min-width: 0; transition: border-color 0.2s; }
+.panel:hover { border-color: #E1DCC9; }
+@media (prefers-reduced-motion: reduce) { .grow-bar { animation: none; } .hero-scene, .panel { transition: none; } }
